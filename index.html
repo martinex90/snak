@@ -37,6 +37,7 @@
     flex: 1; overflow-y: auto; padding: 16px;
     display: flex; flex-direction: column; gap: 14px;
   }
+  #empty { color: var(--muted); font-size: 26px; line-height: 1.4; text-align: center; margin: auto; padding: 0 16px; }
   .msg {
     display: flex; align-items: center; gap: 14px;
     padding: 14px 16px; border-radius: 22px; max-width: 100%;
@@ -109,11 +110,11 @@
   <button id="clear" class="trash" aria-label="Ryd"><svg class="i"><use href="#i-trash"/></svg></button>
 </header>
 <div id="banner"></div>
-<main id="log"></main>
+<main id="log"><div id="empty">Hold den blå knap nede og snak.<br>Eller skriv nederst og tryk «Læs højt».</div></main>
 <footer>
-  <button id="talk" aria-label="Snak"><svg class="i"><use href="#i-mic"/></svg><span>Snak</span></button>
+  <button id="talk" aria-label="Snak"><svg class="i"><use href="#i-mic"/></svg><span id="talkLabel">Snak</span></button>
   <div id="write">
-    <textarea id="text" enterkeyhint="send" aria-label="Skriv"></textarea>
+    <textarea id="text" enterkeyhint="send" placeholder="Skriv her …"></textarea>
     <button id="send"><svg class="i"><use href="#i-speaker"/></svg>Læs højt</button>
   </div>
 </footer>
@@ -138,6 +139,7 @@
 
   // Conversation
   function addMsg(kind, str) {
+    $('empty')?.remove();
     const el = document.createElement('div');
     el.className = 'msg ' + kind;
     el.innerHTML = `<span class="who">${icon(kind === 'typed' ? 'keyboard' : 'mic')}</span><span class="txt"></span>`;
@@ -152,7 +154,7 @@
     log.scrollTop = log.scrollHeight;
     return el;
   }
-  $('clear').onclick = () => { if (confirm('Slet hele samtalen?')) log.innerHTML = ''; };
+  $('clear').onclick = () => { if (confirm('Slet hele samtalen?')) log.innerHTML = '<div id="empty">Hold den blå knap nede og snak.<br>Eller skriv nederst og tryk «Læs højt».</div>'; };
 
   // Text to speech
   let daVoice = null;
@@ -245,7 +247,10 @@
     finals = []; interim = ''; rec = null;
   }
 
-  function setTalk(on) { talk.classList.toggle('on', on); }
+  function setTalk(on) {
+    talk.classList.toggle('on', on);
+    $('talkLabel').textContent = on ? 'Jeg lytter …' : 'Snak';
+  }
 
   function press(e) {
     e.preventDefault();
