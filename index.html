@@ -35,6 +35,7 @@
     min-width: 48px; height: 48px; border-radius: 12px; border: none;
     background: var(--bg); color: var(--ink); font-weight: 700; font-family: inherit;
   }
+  #voice { margin-right: auto; height: 48px; max-width: 55%; border-radius: 12px; border: none; background: var(--bg); color: var(--ink); font-size: 16px; font-family: inherit; padding: 0 10px; }
   header .sm { font-size: 15px; } header .lg { font-size: 26px; } header .trash { font-size: 24px; color: var(--muted); }
   #banner { display: none; background: #fef3c7; color: #78350f; padding: 10px 16px; font-size: 18px; }
   #log {
@@ -110,6 +111,7 @@
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
 </svg>
 <header>
+  <select id="voice" aria-label="Stemme" style="display:none"></select>
   <button id="smaller" class="sm" aria-label="Mindre tekst">A</button>
   <button id="bigger" class="lg" aria-label="Større tekst">A</button>
   <button id="clear" class="trash" aria-label="Ryd"><svg class="i"><use href="#i-trash"/></svg></button>
@@ -172,12 +174,30 @@
   saved.forEach(m => addMsg(m.k, m.t, true));
 
   // Text to speech
-  let daVoice = null;
+  let voices = [], daVoice = null;
+  // Best Danish voice first: downloaded high-quality voices, then Google's, then the system default.
+  const score = v => (/premium|forbedret|enhanced|neural|natural|online/i.test(v.name) ? 20 : 0)
+    + (/google/i.test(v.name) ? 10 : 0) + (v.default ? 2 : 0) + (/^da-DK$/i.test(v.lang) ? 1 : 0);
   function pickVoice() {
     const vs = speechSynthesis.getVoices();
-    daVoice = vs.find(v => /^da([-_]|$)/i.test(v.lang)) || null;
-    if (vs.length && !daVoice) warn('Der er ingen dansk stemme på tabletten. Installer den under Indstillinger → Tekst til tale (Google) → Dansk.');
+    voices = vs.filter(v => /^da([-_]|$)/i.test(v.lang)).sort((a, b) => score(b) - score(a));
+    if (vs.length && !voices.length) warn('Der er ingen dansk stemme på enheden. Installer en dansk stemme i enhedens indstillinger for tekst til tale.');
+    const want = store.get('snak-voice');
+    daVoice = voices.find(v => v.voiceURI === want) || voices[0] || null;
+    const sel = $('voice');
+    sel.innerHTML = '';
+    voices.forEach(v => {
+      const o = document.createElement('option');
+      o.value = v.voiceURI; o.textContent = v.name; o.selected = v === daVoice;
+      sel.appendChild(o);
+    });
+    sel.style.display = voices.length > 1 ? '' : 'none';
   }
+  $('voice').onchange = e => {
+    daVoice = voices.find(v => v.voiceURI === e.target.value) || daVoice;
+    store.set('snak-voice', daVoice ? daVoice.voiceURI : '');
+    speak('Hej, sådan lyder jeg.');
+  };
   if ('speechSynthesis' in window) {
     pickVoice();
     speechSynthesis.onvoiceschanged = pickVoice;
