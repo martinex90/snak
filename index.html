@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#1d4ed8">
+<title>Snak</title>
+<style>
+  :root {
+    --bg: #f6f7fb; --card: #ffffff; --ink: #111827; --muted: #6b7280;
+    --talk: #2563eb; --talk-on: #dc2626; --spoken: #dbeafe; --typed: #dcfce7;
+    --fs: 34px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+    -webkit-tap-highlight-color: transparent;
+  }
+  header {
+    display: flex; align-items: center; gap: 8px; padding: 8px 16px;
+    background: var(--card); border-bottom: 1px solid #e5e7eb;
+  }
+  header h1 { font-size: 20px; margin: 0; flex: 1; }
+  header button {
+    font-size: 20px; min-width: 52px; height: 44px; border-radius: 10px;
+    border: 1px solid #d1d5db; background: #fff; color: var(--ink);
+  }
+  #banner { display: none; background: #fef3c7; color: #78350f; padding: 10px 16px; font-size: 18px; }
+  #log {
+    flex: 1; overflow-y: auto; padding: 16px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .msg {
+    display: flex; align-items: flex-start; gap: 12px;
+    padding: 14px 16px; border-radius: 18px; max-width: 100%;
+    font-size: var(--fs); line-height: 1.25; overflow-wrap: anywhere;
+  }
+  .msg.spoken { background: var(--spoken); align-self: flex-start; }
+  .msg.typed { background: var(--typed); align-self: flex-end; }
+  .msg.live { background: #fff; border: 3px dashed var(--talk-on); color: #374151; align-self: flex-start; }
+  .msg .who { font-size: 0.8em; flex: none; }
+  .msg .txt { flex: 1; }
+  .msg .say {
+    flex: none; font-size: 30px; width: 60px; height: 60px; border-radius: 50%;
+    border: none; background: rgba(0,0,0,.08);
+  }
+  #empty { color: var(--muted); font-size: 64px; line-height: 1.5; text-align: center; margin: auto; padding: 0 16px; }
+  footer {
+    display: flex; gap: 16px; padding: 14px 16px; align-items: stretch;
+    background: var(--card); border-top: 1px solid #e5e7eb;
+  }
+  #talk {
+    flex: none; width: 170px; height: 170px; border-radius: 50%; border: none;
+    background: var(--talk); color: #fff; font-size: 22px; font-weight: 700;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    box-shadow: 0 6px 0 #1e3a8a; transition: transform .05s;
+  }
+  #talk .icon { font-size: 64px; line-height: 1; }
+  #talk.on { background: var(--talk-on); box-shadow: 0 2px 0 #7f1d1d; transform: translateY(4px) scale(1.04); }
+  #write { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  #text {
+    flex: 1; min-height: 90px; resize: none; font-size: 28px; padding: 10px 12px;
+    border-radius: 14px; border: 2px solid #d1d5db; font-family: inherit; color: var(--ink); background: #fff;
+  }
+  #send {
+    height: 64px; border: none; border-radius: 14px; background: #16a34a; color: #fff;
+    font-size: 28px; font-weight: 700;
+  }
+  @media (max-width: 560px) {
+    footer { flex-direction: column; align-items: center; }
+    #write { width: 100%; }
+    #talk { width: 150px; height: 150px; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>💬</h1>
+  <button id="smaller" aria-label="Mindre tekst"><span style="font-size:14px">A</span></button>
+  <button id="bigger" aria-label="Større tekst"><span style="font-size:28px">A</span></button>
+  <button id="clear" aria-label="Ryd">🗑️</button>
+</header>
+<div id="banner"></div>
+<main id="log"><div id="empty">🎤 👉 💬<br>⌨️ 👉 🔊</div></main>
+<footer>
+  <button id="talk" aria-label="Snak"><span class="icon" id="talkIcon">🎤</span><span id="talkLabel">Snak</span></button>
+  <div id="write">
+    <textarea id="text" placeholder="✏️ …" enterkeyhint="send"></textarea>
+    <button id="send">🔊 Læs højt</button>
+  </div>
+</footer>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const log = $('log'), talk = $('talk'), talkLabel = $('talkLabel'), text = $('text'), banner = $('banner');
+  const store = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+  };
+
+  function warn(msg) { banner.textContent = msg; banner.style.display = msg ? 'block' : 'none'; }
+
+  // Text size
+  let fs = parseInt(store.get('snak-fs') || '34', 10);
+  const applyFs = () => { document.documentElement.style.setProperty('--fs', fs + 'px'); store.set('snak-fs', fs); };
+  applyFs();
+  $('smaller').onclick = () => { fs = Math.max(20, fs - 4); applyFs(); };
+  $('bigger').onclick = () => { fs = Math.min(72, fs + 4); applyFs(); };
+
+  // Conversation
+  function addMsg(kind, str) {
+    $('empty')?.remove();
+    const el = document.createElement('div');
+    el.className = 'msg ' + kind;
+    el.innerHTML = '<span class="who"></span><span class="txt"></span><button class="say" aria-label="Læs højt">🔊</button>';
+    el.querySelector('.who').textContent = kind === 'typed' ? '⌨️' : '🎤';
+    el.querySelector('.txt').textContent = str;
+    el.querySelector('.say').onclick = () => speak(str);
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+    return el;
+  }
+  $('clear').onclick = () => {
+    if (!confirm('Slet hele samtalen?')) return;
+    log.innerHTML = '<div id="empty">🎤 👉 💬<br>⌨️ 👉 🔊</div>';
+  };
+
+  // Text to speech
+  let daVoice = null;
+  function pickVoice() {
+    const vs = speechSynthesis.getVoices();
+    daVoice = vs.find(v => /^da([-_]|$)/i.test(v.lang)) || null;
+    if (vs.length && !daVoice) warn('Der er ingen dansk stemme på tabletten. Installer den under Indstillinger → Tekst til tale (Google) → Dansk.');
+  }
+  if ('speechSynthesis' in window) {
+    pickVoice();
+    speechSynthesis.onvoiceschanged = pickVoice;
+  }
+  function speak(str) {
+    if (!('speechSynthesis' in window)) { warn('Denne browser kan ikke læse højt. Brug Chrome.'); return; }
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(str);
+    u.lang = 'da-DK';
+    if (daVoice) u.voice = daVoice;
+    u.rate = 0.9;
+    speechSynthesis.speak(u);
+  }
+  function sendTyped() {
+    const str = text.value.trim();
+    if (!str) return;
+    addMsg('typed', str);
+    speak(str);
+    text.value = '';
+  }
+  $('send').onclick = sendTyped;
+  text.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendTyped(); }
+  });
+
+  // Speech to text: hold to talk
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) warn('Denne browser kan ikke høre tale. Åbn siden i Google Chrome.');
+
+  let holding = false, session = 0, finals = [], interim = '', rec = null, liveEl = null, finishTimer = null;
+
+  function showLive() {
+    const str = [...finals, interim].join(' ').trim() || '…';
+    if (!liveEl) { liveEl = addMsg('live', str); liveEl.querySelector('.say').remove(); }
+    else liveEl.querySelector('.txt').textContent = str;
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function startRec(id) {
+    const r = new SR();
+    r.lang = 'da-DK';
+    r.interimResults = true;
+    r.continuous = false;
+    r.maxAlternatives = 1;
+    r.onresult = e => {
+      if (id !== session) return;
+      interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const res = e.results[i];
+        if (res.isFinal) finals.push(res[0].transcript.trim());
+        else interim += res[0].transcript;
+      }
+      showLive();
+    };
+    r.onerror = e => {
+      if (id !== session) return;
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        warn('Mikrofonen er blokeret. Tryk på låsen ved adressen og tillad mikrofon.');
+        holding = false; setTalk(false);
+      } else if (e.error === 'network') {
+        warn('Ingen internetforbindelse – talegenkendelse kræver internet.');
+      }
+    };
+    r.onend = () => {
+      if (id !== session) return;
+      if (holding) { interim = ''; try { rec = startRec(id); } catch { finish(id); } }
+      else finish(id);
+    };
+    r.start();
+    return r;
+  }
+
+  function finish(id) {
+    if (id !== session) return;
+    clearTimeout(finishTimer);
+    session++;
+    const str = [...finals, interim].join(' ').replace(/\s+/g, ' ').trim();
+    if (liveEl) { liveEl.remove(); liveEl = null; }
+    if (str) addMsg('spoken', str.charAt(0).toUpperCase() + str.slice(1));
+    finals = []; interim = ''; rec = null;
+  }
+
+  function setTalk(on) {
+    talk.classList.toggle('on', on);
+    $('talkIcon').textContent = on ? '👂' : '🎤';
+  }
+
+  function press(e) {
+    e.preventDefault();
+    if (!SR || holding) return;
+    try { talk.setPointerCapture(e.pointerId); } catch {}
+    if (rec) finish(session);           // a previous turn still finishing
+    speechSynthesis?.cancel();
+    holding = true; setTalk(true);
+    navigator.vibrate?.(30);
+    const id = ++session;
+    finals = []; interim = '';
+    showLive();
+    try { rec = startRec(id); } catch { holding = false; setTalk(false); finish(id); }
+  }
+  function release(e) {
+    if (!holding) return;
+    e?.preventDefault();
+    holding = false; setTalk(false);
+    const id = session;
+    try { rec?.stop(); } catch {}
+    finishTimer = setTimeout(() => finish(id), 2500); // in case 'end' never comes
+  }
+  talk.addEventListener('pointerdown', press);
+  talk.addEventListener('pointerup', release);
+  talk.addEventListener('pointercancel', release);
+  talk.addEventListener('contextmenu', e => e.preventDefault());
+
+  // Keep the screen on while the page is open
+  async function wake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
+  wake();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+})();
+</script>
+</body>
+</html>
