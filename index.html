@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#ffffff">
 <title>Snak</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
   :root {
     --bg: #f4f6fa; --card: #ffffff; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0;
@@ -14,7 +18,7 @@
     --fs: 34px;
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; margin: 0; }
+  html, body { height: 100%; margin: 0; overscroll-behavior: none; }
   body {
     background: var(--bg); color: var(--ink);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -34,7 +38,7 @@
   header .sm { font-size: 15px; } header .lg { font-size: 26px; } header .trash { font-size: 24px; color: var(--muted); }
   #banner { display: none; background: #fef3c7; color: #78350f; padding: 10px 16px; font-size: 18px; }
   #log {
-    flex: 1; overflow-y: auto; padding: 16px;
+    flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px;
     display: flex; flex-direction: column; gap: 14px;
   }
   #empty { color: var(--muted); font-size: 26px; line-height: 1.4; text-align: center; margin: auto; padding: 0 16px; }
@@ -139,7 +143,13 @@
   $('bigger').onclick = () => { fs = Math.min(72, fs + 4); applyFs(); };
 
   // Conversation
-  function addMsg(kind, str) {
+  let saved = [];
+  try { saved = JSON.parse(store.get('snak-log') || '[]'); } catch {}
+  function addMsg(kind, str, restoring) {
+    if (kind !== 'live' && !restoring) {
+      saved = [...saved, { k: kind, t: str }].slice(-200);
+      store.set('snak-log', JSON.stringify(saved));
+    }
     $('empty')?.remove();
     const el = document.createElement('div');
     el.className = 'msg ' + kind;
@@ -155,7 +165,11 @@
     log.scrollTop = log.scrollHeight;
     return el;
   }
-  $('clear').onclick = () => { if (confirm('Slet hele samtalen?')) log.innerHTML = '<div id="empty">Hold den blå knap nede og snak.<br>Eller skriv nederst og tryk «Læs højt».</div>'; };
+  $('clear').onclick = () => { if (!confirm('Slet hele samtalen?')) return;
+    saved = []; store.set('snak-log', '[]');
+    log.innerHTML = '<div id="empty">Hold den blå knap nede og snak.<br>Eller skriv nederst og tryk «Læs højt».</div>'; };
+
+  saved.forEach(m => addMsg(m.k, m.t, true));
 
   // Text to speech
   let daVoice = null;
@@ -278,6 +292,15 @@
   talk.addEventListener('pointerup', release);
   talk.addEventListener('pointercancel', release);
   talk.addEventListener('contextmenu', e => e.preventDefault());
+
+  // Back button / back swipe stays in the app
+  const trap = () => { if (!history.state?.snak) history.pushState({ snak: 1 }, ''); };
+  trap();
+  document.addEventListener('pointerdown', trap, true);
+  window.addEventListener('popstate', () => history.pushState({ snak: 1 }, ''));
+
+  // Works as an installed app, and opens without net
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
   // Keep the screen on while the page is open
   async function wake() { try { await navigator.wakeLock?.request('screen'); } catch {} }
