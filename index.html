@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <meta name="theme-color" content="#ffffff">
 <title>Snak</title>
+<script>if (location.pathname.includes('snak-dev')) document.title = 'Snak test';</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -96,10 +97,25 @@
     display: flex; align-items: center; justify-content: center; gap: 12px;
   }
   #send svg.i { font-size: 34px; }
+  footer { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   @media (max-width: 560px) {
-    footer { flex-direction: column; align-items: center; }
-    #write { width: 100%; }
-    #talk { width: 150px; height: 150px; }
+    header { padding: 6px 12px; }
+    header button, #voice { height: 42px; min-width: 42px; }
+    header .lg { font-size: 22px; } header .trash { font-size: 20px; }
+    #log { padding: 12px; gap: 10px; }
+    #empty { font-size: 20px; }
+    .msg { padding: 10px 12px; gap: 10px; border-radius: 18px; }
+    .msg .who { width: 32px; height: 32px; font-size: 17px; }
+    .msg .say { width: 44px; height: 44px; font-size: 22px; }
+    footer { padding: 12px; gap: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+    #talk { width: 112px; height: 112px; font-size: 19px; gap: 2px; align-self: center; }
+    #talk svg.i { font-size: 42px; }
+    #talk.on #talkLabel { font-size: 14px; }
+    #talk.on::after { inset: -6px; }
+    #write { gap: 8px; }
+    #text { min-height: 52px; font-size: 20px; padding: 8px 10px; border-radius: 12px; }
+    #send { height: 50px; font-size: 20px; border-radius: 12px; gap: 8px; }
+    #send svg.i { font-size: 24px; }
   }
 </style>
 </head>
@@ -130,27 +146,29 @@
   const $ = id => document.getElementById(id);
   const log = $('log'), talk = $('talk'), text = $('text'), banner = $('banner');
   const icon = name => `<svg class="i"><use href="#i-${name}"/></svg>`;
+  // Live and test copies share the github.io origin, so each keeps its own keys.
+  const NS = location.pathname.includes('snak-dev') ? 'snakdev-' : 'snak-';
   const store = {
-    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-    set(k, v) { try { localStorage.setItem(k, v); } catch {} }
+    get(k) { try { return localStorage.getItem(NS + k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(NS + k, v); } catch {} }
   };
 
   function warn(msg) { banner.textContent = msg; banner.style.display = msg ? 'block' : 'none'; }
 
   // Text size
-  let fs = parseInt(store.get('snak-fs') || '34', 10);
-  const applyFs = () => { document.documentElement.style.setProperty('--fs', fs + 'px'); store.set('snak-fs', fs); };
+  let fs = parseInt(store.get('fs') || (innerWidth < 560 ? '24' : '34'), 10);
+  const applyFs = () => { document.documentElement.style.setProperty('--fs', fs + 'px'); store.set('fs', fs); };
   applyFs();
   $('smaller').onclick = () => { fs = Math.max(20, fs - 4); applyFs(); };
   $('bigger').onclick = () => { fs = Math.min(72, fs + 4); applyFs(); };
 
   // Conversation
   let saved = [];
-  try { saved = JSON.parse(store.get('snak-log') || '[]'); } catch {}
+  try { saved = JSON.parse(store.get('log') || '[]'); } catch {}
   function addMsg(kind, str, restoring) {
     if (kind !== 'live' && !restoring) {
       saved = [...saved, { k: kind, t: str }].slice(-200);
-      store.set('snak-log', JSON.stringify(saved));
+      store.set('log', JSON.stringify(saved));
     }
     $('empty')?.remove();
     const el = document.createElement('div');
@@ -168,7 +186,7 @@
     return el;
   }
   $('clear').onclick = () => { if (!confirm('Slet hele samtalen?')) return;
-    saved = []; store.set('snak-log', '[]');
+    saved = []; store.set('log', '[]');
     log.innerHTML = '<div id="empty">Hold den blå knap nede og snak.<br>Eller skriv nederst og tryk «Læs højt».</div>'; };
 
   saved.forEach(m => addMsg(m.k, m.t, true));
@@ -176,26 +194,36 @@
   // Text to speech
   let voices = [], daVoice = null;
   // Best Danish voice first: downloaded high-quality voices, then Google's, then the system default.
-  const score = v => (/premium|forbedret|enhanced|neural|natural|online/i.test(v.name) ? 20 : 0)
+  const vid = v => v.name + ' ' + v.voiceURI;
+  const quality = v => /premium/i.test(vid(v)) ? 'Premium' : /enhanced|forbedret/i.test(vid(v)) ? 'Forbedret'
+    : /neural|natural|online/i.test(vid(v)) ? 'Online' : /compact/i.test(vid(v)) ? 'Basis' : '';
+  const score = v => ({ Premium: 40, Forbedret: 30, Online: 20, '': 0, Basis: -10 })[quality(v)]
     + (/google/i.test(v.name) ? 10 : 0) + (v.default ? 2 : 0) + (/^da-DK$/i.test(v.lang) ? 1 : 0);
   function pickVoice() {
     const vs = speechSynthesis.getVoices();
-    voices = vs.filter(v => /^da([-_]|$)/i.test(v.lang)).sort((a, b) => score(b) - score(a));
+    const seen = new Set();
+    voices = vs.filter(v => /^da([-_]|$)/i.test(v.lang) && !seen.has(v.voiceURI) && seen.add(v.voiceURI))
+      .sort((a, b) => score(b) - score(a));
     if (vs.length && !voices.length) warn('Der er ingen dansk stemme på enheden. Installer en dansk stemme i enhedens indstillinger for tekst til tale.');
-    const want = store.get('snak-voice');
+    const want = store.get('voice');
     daVoice = voices.find(v => v.voiceURI === want) || voices[0] || null;
     const sel = $('voice');
     sel.innerHTML = '';
+    const labels = {};
     voices.forEach(v => {
+      const q = quality(v);
+      let label = v.name.replace(/\s*\((premium|forbedret|enhanced)\)/i, '') + (q ? ' (' + q + ')' : '');
+      labels[label] = (labels[label] || 0) + 1;
+      if (labels[label] > 1) label += ' ' + labels[label];
       const o = document.createElement('option');
-      o.value = v.voiceURI; o.textContent = v.name; o.selected = v === daVoice;
+      o.value = v.voiceURI; o.textContent = label; o.selected = v === daVoice;
       sel.appendChild(o);
     });
     sel.style.display = voices.length > 1 ? '' : 'none';
   }
   $('voice').onchange = e => {
     daVoice = voices.find(v => v.voiceURI === e.target.value) || daVoice;
-    store.set('snak-voice', daVoice ? daVoice.voiceURI : '');
+    store.set('voice', daVoice ? daVoice.voiceURI : '');
     speak('Hej, sådan lyder jeg.');
   };
   if ('speechSynthesis' in window) {

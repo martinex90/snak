@@ -1,5 +1,5 @@
 // Network first, so updates arrive at once; the cached copy opens the app if the net is down.
-const CACHE = 'snak-v1';
+const CACHE = 'snak-' + self.registration.scope;
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
