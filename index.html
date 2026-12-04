@@ -213,13 +213,13 @@
     voices.forEach(v => {
       const q = quality(v);
       let label = v.name.replace(/\s*\((premium|forbedret|enhanced)\)/i, '') + (q ? ' (' + q + ')' : '');
-      labels[label] = (labels[label] || 0) + 1;
-      if (labels[label] > 1) label += ' ' + labels[label];
+      if (labels[label]) return;          // same name and quality: the same voice to the ear
+      labels[label] = 1;
       const o = document.createElement('option');
       o.value = v.voiceURI; o.textContent = label; o.selected = v === daVoice;
       sel.appendChild(o);
     });
-    sel.style.display = voices.length > 1 ? '' : 'none';
+    sel.style.display = sel.options.length > 1 ? '' : 'none';
   }
   $('voice').onchange = e => {
     daVoice = voices.find(v => v.voiceURI === e.target.value) || daVoice;
