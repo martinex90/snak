@@ -179,6 +179,12 @@
       <label class="opt"><input type="radio" name="stt" value="browser"> Altid enhedens egen</label>
       <p class="hint">Automatisk: enhedens egen genkendelse med tekst mens man taler, hvor den virker godt (Chrome på Android). Ellers Whisper på GMS.</p>
     </fieldset>
+    <fieldset><legend>Oplæsning</legend>
+      <label class="opt"><input type="radio" name="tts" value="auto"> Automatisk</label>
+      <label class="opt"><input type="radio" name="tts" value="gms"> Altid stemmen fra GMS</label>
+      <label class="opt"><input type="radio" name="tts" value="device"> Altid enhedens egen</label>
+      <p class="hint">Automatisk: stemmen fra GMS på iPhone og iPad, og hvor enheden ikke har en dansk stemme. Ellers enhedens egen (Google på Android).</p>
+    </fieldset>
     <p id="keyState" class="hint"></p>
     <input id="keyIn" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Indsæt linket med nøglen">
     <div class="row">
@@ -201,7 +207,7 @@
 
   function warn(msg) { banner.textContent = msg; banner.style.display = msg ? 'block' : 'none'; }
 
-  // Whisper on GMS: a key per device. A setup link (…/snak/#snak-key=…) stores it once; the key stays on the
+  // Whisper and the voice on GMS: a key per device. A setup link (…/snak/#snak-key=…) stores it once; the key stays on the
   // device and leaves the address bar at once. It can also be pasted in the settings (an iPhone's home-screen
   // app doesn't share Safari's storage).
   const API = 'https://snak.gmose.dk';
@@ -270,20 +276,32 @@
 
   saved.forEach(m => addMsg(m.k, m.t, true));
 
-  // Text to speech
-  let voices = [], daVoice = null;
+  // Text to speech: the device's own voice, or Piper's Danish voice from GMS. Safari (iPhone, iPad, Mac) offers
+  // web pages only its small built-in voices.
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    || /^((?!chrome|chromium|crios|android).)*safari/i.test(navigator.userAgent);
+  let voices = [], daVoice = null, voicesReady = false;
   // Best Danish voice first: downloaded high-quality voices, then Google's, then the system default.
   const vid = v => v.name + ' ' + v.voiceURI;
   const quality = v => /premium/i.test(vid(v)) ? 'Premium' : /enhanced|forbedret/i.test(vid(v)) ? 'Forbedret'
     : /neural|natural|online/i.test(vid(v)) ? 'Online' : /compact/i.test(vid(v)) ? 'Basis' : '';
   const score = v => ({ Premium: 40, Forbedret: 30, Online: 20, '': 0, Basis: -10 })[quality(v)]
     + (/google/i.test(v.name) ? 10 : 0) + (v.default ? 2 : 0) + (/^da-DK$/i.test(v.lang) ? 1 : 0);
+  // Automatic: GMS's voice on Apple devices and where the device has no Danish voice at all; elsewhere the
+  // device's own (the Android tablet keeps Google's)
+  function voiceEngine() {
+    const m = store.get('tts') || 'auto';
+    const device = 'speechSynthesis' in window ? 'device' : 'none';
+    if (m === 'device' || !key()) return device;
+    return m === 'gms' || apple || device === 'none' || (voicesReady && !voices.length) ? 'gms' : 'device';
+  }
   function pickVoice() {
     const vs = speechSynthesis.getVoices();
+    if (vs.length) voicesReady = true;
     const seen = new Set();
     voices = vs.filter(v => /^da([-_]|$)/i.test(v.lang) && !seen.has(v.voiceURI) && seen.add(v.voiceURI))
       .sort((a, b) => score(b) - score(a));
-    if (vs.length && !voices.length) warn('Der er ingen dansk stemme på enheden. Installer en dansk stemme i enhedens indstillinger for tekst til tale.');
+    if (vs.length && !voices.length && voiceEngine() !== 'gms') warn('Der er ingen dansk stemme på enheden. Installer en dansk stemme i enhedens indstillinger for tekst til tale.');
     const want = store.get('voice');
     daVoice = voices.find(v => v.voiceURI === want) || voices[0] || null;
     const sel = $('voice');
@@ -298,25 +316,90 @@
       o.value = v.voiceURI; o.textContent = label; o.selected = v === daVoice;
       sel.appendChild(o);
     });
-    sel.style.display = sel.options.length > 1 ? '' : 'none';
+    sel.style.display = sel.options.length > 1 && voiceEngine() !== 'gms' ? '' : 'none';
+    if (voicesReady) warm();
   }
   $('voice').onchange = e => {
     daVoice = voices.find(v => v.voiceURI === e.target.value) || daVoice;
     store.set('voice', daVoice ? daVoice.voiceURI : '');
     speak('Hej, sådan lyder jeg.');
   };
-  if ('speechSynthesis' in window) {
-    pickVoice();
-    speechSynthesis.onvoiceschanged = pickVoice;
-  }
   function speak(str) {
+    stopVoice();
+    if (voiceEngine() === 'gms') return speakServer(str);
+    speakDevice(str);
+  }
+  function speakDevice(str) {
     if (!('speechSynthesis' in window)) { warn('Denne browser kan ikke læse højt. Brug Chrome.'); return; }
-    speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(str);
     u.lang = 'da-DK';
     if (daVoice) u.voice = daVoice;
     u.rate = 0.9;
     speechSynthesis.speak(u);
+  }
+
+  // Piper on GMS: up to 300 characters a request, so longer text goes in parts, fetched at once and played in
+  // order without gaps. It plays through an AudioContext started in the tap, which iOS needs; the audio
+  // session's "playback" type lets it play with the iPhone's silent switch on. A repeat tap plays from memory.
+  let actx = null, playing = [], speakId = 0;
+  const clips = new Map();
+  function audio() {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state !== 'running') actx.resume?.();
+    return actx;
+  }
+  function stopVoice() {
+    speakId++;
+    playing.forEach(src => { try { src.stop(); } catch {} });
+    playing = [];
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+  }
+  function pieces(str) {
+    const out = [];
+    for (let t of (str.match(/[^.!?…]+[.!?…]*/g) || [str]).map(x => x.trim()).filter(Boolean)) {
+      while (t.length > 280) {
+        let cut = t.lastIndexOf(' ', 280);
+        if (cut < 100) cut = 280;
+        out.push(t.slice(0, cut).trim()); t = t.slice(cut).trim();
+      }
+      if (out.length && out[out.length - 1].length + t.length < 280) out[out.length - 1] += ' ' + t;
+      else if (t) out.push(t);
+    }
+    return out;
+  }
+  async function fetchClip(t, ac) {
+    if (clips.has(t)) return clips.get(t);
+    const r = await fetch(API + '/speak', { method: 'POST', body: JSON.stringify({ text: t }),
+      headers: { Authorization: 'Bearer ' + key(), 'Content-Type': 'application/json' } });
+    if (r.status === 401) throw new Error('Nøglen til GMS virker ikke. Indsæt en ny i indstillingerne.');
+    if (!r.ok) throw new Error('Stemmen fra GMS svarede ikke.');
+    const buf = await ac.decodeAudioData(await r.arrayBuffer());
+    clips.set(t, buf);
+    if (clips.size > 40) clips.delete(clips.keys().next().value);
+    return buf;
+  }
+  async function speakServer(str) {
+    const id = speakId, ac = audio(), parts = pieces(str);
+    const loads = parts.map(t => fetchClip(t, ac));
+    loads.forEach(l => l.catch(() => {}));
+    let at = 0;
+    for (let i = 0; i < loads.length; i++) {
+      let buf;
+      try { buf = await loads[i]; } catch (err) {
+        if (id !== speakId) return;
+        warn((err instanceof TypeError ? 'Ingen forbindelse til stemmen på GMS.' : err.message) + ' Bruger enhedens egen stemme.');
+        speakDevice(parts.slice(i).join(' '));
+        return;
+      }
+      if (id !== speakId) return;
+      const src = ac.createBufferSource();
+      src.buffer = buf; src.connect(ac.destination);
+      at = Math.max(at, ac.currentTime + 0.02);
+      src.start(at); at += buf.duration;
+      playing.push(src);
+      src.onended = () => { playing = playing.filter(x => x !== src); };
+    }
   }
   function sendTyped() {
     const str = text.value.trim();
@@ -333,8 +416,6 @@
   // Speech to text: hold to talk. Hybrid: the browser's own recognition (live text) where it works well,
   // Chrome on Android with Google; otherwise the clip goes to Whisper on GMS when the button is released.
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    || /^((?!chrome|chromium|crios|android).)*safari/i.test(navigator.userAgent);
   let fellBack = false;            // the browser's recognition failed in this session
   function engine() {
     const m = store.get('stt') || 'auto';
@@ -388,7 +469,7 @@
       const broken = ['network', 'service-not-allowed', 'language-not-supported'].includes(e.error);
       if (broken && key() && (store.get('stt') || 'auto') === 'auto') {
         // The browser's recognition doesn't work here (no Google, no net to it): use Whisper from now on
-        fellBack = true; holding = false; setTalk(false); finish(id); warmWhisper();
+        fellBack = true; holding = false; setTalk(false); finish(id); warm();
         warn('Skifter til Whisper på GMS. Hold knappen nede og snak igen.');
       } else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         warn('Mikrofonen er blokeret. Tryk på låsen ved adressen og tillad mikrofon.');
@@ -422,6 +503,7 @@
 
   async function startClip(el) {
     try {
+      if (navigator.audioSession) navigator.audioSession.type = 'auto';
       const stream = await navigator.mediaDevices.getUserMedia(
         { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (!holding || clipEl !== el) { stream.getTracks().forEach(t => t.stop()); return; }
@@ -476,21 +558,27 @@
     return { blob: new Blob([buf], { type: 'audio/wav' }), seconds: m / 16000 };
   }
 
-  async function whisper(path, body) {
+  async function whisper(path, body, type = 'audio/wav') {
     const r = await fetch(API + path, { method: 'POST', body,
-      headers: { Authorization: 'Bearer ' + key(), ...(body ? { 'Content-Type': 'audio/wav' } : {}) } });
+      headers: { Authorization: 'Bearer ' + key(), ...(body ? { 'Content-Type': type } : {}) } });
     const j = await r.json().catch(() => ({}));
     if (r.status === 401) throw new Error('Nøglen til Whisper virker ikke. Indsæt en ny i indstillingerne.');
     if (!r.ok) throw new Error(j.error || 'Whisper svarede ikke. Prøv igen.');
     return j;
   }
 
-  // Load Whisper on GMS when the app opens, so it's ready by the first press (it stays warm for an hour)
-  let warmed = 0;
-  function warmWhisper() {
-    if (engine() !== 'whisper' || Date.now() - warmed < 10 * 60000) return;
-    warmed = Date.now();
-    whisper('/warm').catch(() => { warmed = 0; });
+  // Load Whisper and the voice on GMS when the app opens, if this device uses them, so they're ready by the
+  // first press (each stays warm for an hour). The voice waits until the device's own voices are known.
+  const warmed = { hear: 0, voice: 0 };
+  function warm() {
+    if (!key()) return;
+    const now = Date.now(), want = {};
+    if (engine() === 'whisper' && now - warmed.hear > 10 * 60000) want.hear = true;
+    if ((voicesReady || apple) && voiceEngine() === 'gms' && now - warmed.voice > 10 * 60000) want.voice = true;
+    const parts = Object.keys(want);
+    if (!parts.length) return;
+    parts.forEach(k => { warmed[k] = now; });
+    whisper('/warm', JSON.stringify(want), 'application/json').catch(() => parts.forEach(k => { warmed[k] = 0; }));
   }
 
   async function sendClip(el) {
@@ -525,7 +613,7 @@
     if (holding) return;
     if (!checkEngine()) return;
     try { talk.setPointerCapture(e.pointerId); } catch {}
-    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    stopVoice();
     turn = engine();
     holding = true; setTalk(true);
     navigator.vibrate?.(30);
@@ -558,12 +646,14 @@
   // Settings: how speech becomes text, and the key for Whisper
   const dlg = $('settings');
   function showKeyState() {
-    $('keyState').textContent = key() ? 'Denne enhed har en nøgle til Whisper på GMS.'
-                                      : 'Ingen nøgle til Whisper: indsæt linket, du har fået.';
+    $('keyState').textContent = key() ? 'Denne enhed har en nøgle til GMS (Whisper og stemmen).'
+                                      : 'Ingen nøgle til GMS: indsæt linket, du har fået.';
   }
   $('settingsBtn').onclick = () => {
     const m = store.get('stt') || 'auto';
     dlg.querySelectorAll('input[name=stt]').forEach(r => { r.checked = r.value === m; });
+    const t = store.get('tts') || 'auto';
+    dlg.querySelectorAll('input[name=tts]').forEach(r => { r.checked = r.value === t; });
     $('keyIn').value = ''; showKeyState();
     dlg.showModal();
   };
@@ -571,13 +661,23 @@
     if (dlg.returnValue !== 'save') return;
     const m = dlg.querySelector('input[name=stt]:checked');
     if (m) store.set('stt', m.value);
+    const t = dlg.querySelector('input[name=tts]:checked');
+    if (t) store.set('tts', t.value);
     const k = keyFrom($('keyIn').value);
     if (k) store.set('key', k);
-    else if ($('keyIn').value.trim()) warn('Det ligner ikke en nøgle til Whisper. Indsæt hele linket.');
-    warmed = 0; checkEngine(); warmWhisper();
+    else if ($('keyIn').value.trim()) warn('Det ligner ikke en nøgle til GMS. Indsæt hele linket.');
+    warmed.hear = warmed.voice = 0; checkEngine();
+    if ('speechSynthesis' in window) pickVoice();
+    warm();
   });
-  warmWhisper();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') warmWhisper(); });
+  // The device's voices arrive late in some browsers, and never in a few: settle after 3 seconds
+  if ('speechSynthesis' in window) {
+    pickVoice();
+    speechSynthesis.onvoiceschanged = pickVoice;
+  }
+  setTimeout(() => { voicesReady = true; warm(); }, 3000);
+  warm();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') warm(); });
 
   // Back button / back swipe stays in the app
   const trap = () => { if (!history.state?.snak) history.pushState({ snak: 1 }, ''); };
