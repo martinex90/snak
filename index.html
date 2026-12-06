@@ -98,9 +98,33 @@
   }
   #send svg.i { font-size: 34px; }
   footer { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+  #older {
+    align-self: center; display: none; align-items: center; gap: 10px; padding: 10px 18px; border-radius: 999px;
+    border: 2px solid var(--line); background: var(--card); color: var(--muted); font-family: inherit; font-size: 20px; font-weight: 600;
+  }
+  #older svg.i { font-size: 24px; }
+  #log.collapsed .msg.old { display: none; }
+  .msg.live .note { display: block; font-size: .6em; color: var(--muted); margin-top: 4px; }
+  dialog { border: none; border-radius: 20px; padding: 0; width: min(520px, calc(100vw - 32px)); color: var(--ink); }
+  dialog::backdrop { background: rgba(15,23,42,.45); }
+  dialog form { padding: 20px 22px; display: flex; flex-direction: column; gap: 12px; font-size: 18px; }
+  dialog h2 { margin: 0; font-size: 24px; }
+  dialog fieldset { border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px; margin: 0; }
+  dialog legend { font-weight: 700; padding: 0 4px; }
+  dialog label.opt { display: flex; gap: 10px; align-items: center; padding: 6px 0; }
+  dialog input[type=radio] { width: 22px; height: 22px; }
+  dialog .hint { color: var(--muted); font-size: 15px; margin: 0; }
+  dialog input[type=text] { font-size: 17px; padding: 10px 12px; border-radius: 12px; border: 2px solid var(--line); font-family: inherit; }
+  dialog .row { display: flex; gap: 10px; justify-content: flex-end; }
+  dialog .row button {
+    display: inline-flex; align-items: center; gap: 8px; height: 48px; padding: 0 18px; border: none; border-radius: 12px;
+    font-family: inherit; font-size: 18px; font-weight: 700; background: var(--bg); color: var(--ink);
+  }
+  dialog .row button.go { background: var(--talk); color: #fff; }
   @media (max-width: 560px) {
     header { padding: 6px 12px; }
     header button, #voice { height: 42px; min-width: 42px; }
+    #older { font-size: 16px; padding: 8px 14px; }
     header .lg { font-size: 22px; } header .trash { font-size: 20px; }
     #log { padding: 12px; gap: 10px; }
     #empty { font-size: 20px; }
@@ -124,16 +148,21 @@
   <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></symbol>
   <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5Z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
   <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
 </svg>
 <header>
   <select id="voice" aria-label="Stemme" style="display:none"></select>
+  <button id="settingsBtn" class="trash" aria-label="Indstillinger"><svg class="i"><use href="#i-settings"/></svg></button>
   <button id="smaller" class="sm" aria-label="Mindre tekst">A</button>
   <button id="bigger" class="lg" aria-label="Større tekst">A</button>
   <button id="clear" class="trash" aria-label="Ryd"><svg class="i"><use href="#i-trash"/></svg></button>
 </header>
 <div id="banner"></div>
-<main id="log"><div id="empty">Hold den blå knap nede og snak.<br>Eller skriv nederst og tryk «Læs højt».</div></main>
+<main id="log" class="collapsed"><button id="older"><svg class="i"><use href="#i-history"/></svg><span>Tidligere beskeder</span></button><div id="empty">Hold den blå knap nede og snak.<br>Eller skriv nederst og tryk «Læs højt».</div></main>
 <footer>
   <button id="talk" aria-label="Snak"><svg class="i"><use href="#i-mic"/></svg><span id="talkLabel">Snak</span></button>
   <div id="write">
@@ -141,6 +170,23 @@
     <button id="send"><svg class="i"><use href="#i-speaker"/></svg>Læs højt</button>
   </div>
 </footer>
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Indstillinger</h2>
+    <fieldset><legend>Tale til tekst</legend>
+      <label class="opt"><input type="radio" name="stt" value="auto"> Automatisk</label>
+      <label class="opt"><input type="radio" name="stt" value="whisper"> Altid Whisper på GMS</label>
+      <label class="opt"><input type="radio" name="stt" value="browser"> Altid enhedens egen</label>
+      <p class="hint">Automatisk: enhedens egen genkendelse med tekst mens man taler, hvor den virker godt (Chrome på Android). Ellers Whisper på GMS.</p>
+    </fieldset>
+    <p id="keyState" class="hint"></p>
+    <input id="keyIn" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Indsæt linket med nøglen">
+    <div class="row">
+      <button value="cancel"><svg class="i"><use href="#i-x"/></svg>Luk</button>
+      <button value="save" class="go"><svg class="i"><use href="#i-check"/></svg>Gem</button>
+    </div>
+  </form>
+</dialog>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -155,6 +201,16 @@
 
   function warn(msg) { banner.textContent = msg; banner.style.display = msg ? 'block' : 'none'; }
 
+  // Whisper on GMS: a key per device. A setup link (…/snak/#snak-key=…) stores it once; the key stays on the
+  // device and leaves the address bar at once. It can also be pasted in the settings (an iPhone's home-screen
+  // app doesn't share Safari's storage).
+  const API = 'https://snak.gmose.dk';
+  const keyFrom = str => (str.match(/snak-key=([\w-]{16,})/) || str.trim().match(/^([\w-]{16,})$/) || [])[1];
+  const fromLink = keyFrom(location.hash);
+  if (fromLink) store.set('key', fromLink);
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  const key = () => store.get('key');
+
   // Text size
   let fs = parseInt(store.get('fs') || (innerWidth < 560 ? '24' : '34'), 10);
   const applyFs = () => { document.documentElement.style.setProperty('--fs', fs + 'px'); store.set('fs', fs); };
@@ -165,11 +221,19 @@
   // Conversation
   let saved = [];
   try { saved = JSON.parse(store.get('log') || '[]'); } catch {}
+  function save(kind, str) {
+    saved = [...saved, { k: kind, t: str }].slice(-200);
+    store.set('log', JSON.stringify(saved));
+  }
   function addMsg(kind, str, restoring) {
-    if (kind !== 'live' && !restoring) {
-      saved = [...saved, { k: kind, t: str }].slice(-200);
-      store.set('log', JSON.stringify(saved));
-    }
+    if (kind !== 'live' && !restoring) save(kind, str);
+    const el = makeMsg(kind, str);
+    log.appendChild(el);
+    fold();
+    log.scrollTop = log.scrollHeight;
+    return el;
+  }
+  function makeMsg(kind, str) {
     $('empty')?.remove();
     const el = document.createElement('div');
     el.className = 'msg ' + kind;
@@ -181,13 +245,28 @@
       b.onclick = () => speak(str);
       el.appendChild(b);
     }
-    log.appendChild(el);
-    log.scrollTop = log.scrollHeight;
     return el;
   }
+  // Only the latest messages show; older ones fold behind a button and open in place above.
+  const SHOW = 5;
+  let expanded = false;
+  function fold() {
+    const msgs = [...log.querySelectorAll('.msg:not(.live)')];
+    const older = msgs.length - SHOW;
+    msgs.forEach((m, i) => m.classList.toggle('old', i < older));
+    $('older').style.display = older > 0 ? 'inline-flex' : 'none';
+    $('older').querySelector('span').textContent = expanded ? 'Skjul tidligere beskeder' : 'Tidligere beskeder (' + older + ')';
+    log.classList.toggle('collapsed', !expanded);
+  }
+  $('older').onclick = () => {
+    expanded = !expanded; fold();
+    if (!expanded) log.scrollTop = log.scrollHeight;
+  };
   $('clear').onclick = () => { if (!confirm('Slet hele samtalen?')) return;
-    saved = []; store.set('log', '[]');
-    log.innerHTML = '<div id="empty">Hold den blå knap nede og snak.<br>Eller skriv nederst og tryk «Læs højt».</div>'; };
+    saved = []; store.set('log', '[]'); expanded = false;
+    log.querySelectorAll('.msg').forEach(m => m.remove());
+    log.insertAdjacentHTML('beforeend', '<div id="empty">Hold den blå knap nede og snak.<br>Eller skriv nederst og tryk «Læs højt».</div>');
+    fold(); };
 
   saved.forEach(m => addMsg(m.k, m.t, true));
 
@@ -251,18 +330,40 @@
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendTyped(); }
   });
 
-  // Speech to text: hold to talk
+  // Speech to text: hold to talk. Hybrid: the browser's own recognition (live text) where it works well,
+  // Chrome on Android with Google; otherwise the clip goes to Whisper on GMS when the button is released.
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) warn('Denne browser kan ikke høre tale. Åbn siden i Google Chrome.');
+  const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+    || /^((?!chrome|chromium|crios|android).)*safari/i.test(navigator.userAgent);
+  let fellBack = false;            // the browser's recognition failed in this session
+  function engine() {
+    const m = store.get('stt') || 'auto';
+    if (m === 'browser') return SR ? 'browser' : 'none';
+    if (m === 'whisper' || !SR || apple || fellBack) return key() ? 'whisper' : (m === 'auto' && SR ? 'browser' : 'none');
+    return 'browser';
+  }
+  function checkEngine() {
+    if (engine() !== 'none') { if (/tale|nøgle/.test(banner.textContent)) warn(''); return true; }
+    warn(key() ? 'Denne browser kan ikke høre tale. Vælg Whisper i indstillingerne.'
+               : 'Denne enhed kan ikke høre tale endnu: den mangler en nøgle til Whisper. Tryk på indstillinger øverst.');
+    return false;
+  }
+  checkEngine();
 
-  let holding = false, session = 0, finals = [], interim = '', rec = null, liveEl = null, finishTimer = null;
+  let holding = false, turn = '', session = 0, finals = [], interim = '', rec = null, liveEl = null, finishTimer = null;
 
+  function dots(el, note) {
+    el.querySelector('.txt').innerHTML = '<span class="dots"><span></span><span></span><span></span></span>'
+      + (note ? '<span class="note"></span>' : '');
+    if (note) el.querySelector('.note').textContent = note;
+  }
+
+  // --- The browser's own recognition ---
   function showLive() {
     const str = [...finals, interim].join(' ').trim();
     if (!liveEl) liveEl = addMsg('live', '');
-    const t = liveEl.querySelector('.txt');
-    if (str) t.textContent = str;
-    else t.innerHTML = '<span class="dots"><span></span><span></span><span></span></span>';
+    if (str) liveEl.querySelector('.txt').textContent = str;
+    else dots(liveEl);
     log.scrollTop = log.scrollHeight;
   }
 
@@ -284,7 +385,12 @@
     };
     r.onerror = e => {
       if (id !== session) return;
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      const broken = ['network', 'service-not-allowed', 'language-not-supported'].includes(e.error);
+      if (broken && key() && (store.get('stt') || 'auto') === 'auto') {
+        // The browser's recognition doesn't work here (no Google, no net to it): use Whisper from now on
+        fellBack = true; holding = false; setTalk(false); finish(id); warmWhisper();
+        warn('Skifter til Whisper på GMS. Hold knappen nede og snak igen.');
+      } else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         warn('Mikrofonen er blokeret. Tryk på låsen ved adressen og tillad mikrofon.');
         holding = false; setTalk(false);
       } else if (e.error === 'network') {
@@ -310,6 +416,105 @@
     finals = []; interim = ''; rec = null;
   }
 
+  // --- Whisper on GMS: record while held, send on release ---
+  const MAX_MS = 30000;            // the service takes clips of up to 30 seconds
+  let clip = null, clipEl = null;  // the recording, and the bubble of the turn being held
+
+  async function startClip(el) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(
+        { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (!holding || clipEl !== el) { stream.getTracks().forEach(t => t.stop()); return; }
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      await ac.resume?.();
+      const src = ac.createMediaStreamSource(stream);
+      const proc = ac.createScriptProcessor(4096, 1, 1);
+      const chunks = [];
+      proc.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      src.connect(proc); proc.connect(ac.destination);
+      clip = { el, stream, ac, src, proc, chunks, rate: ac.sampleRate, timer: setTimeout(release, MAX_MS) };
+    } catch {
+      warn('Mikrofonen er blokeret. Tillad mikrofonen for siden i browserens indstillinger.');
+      if (clipEl === el) { holding = false; setTalk(false); clipEl = null; }
+      el.remove(); fold();
+    }
+  }
+
+  function stopClip(el) {
+    const c = clip;
+    if (!c || c.el !== el) return null;
+    clip = null;
+    clearTimeout(c.timer);
+    try { c.proc.disconnect(); c.src.disconnect(); } catch {}
+    c.stream.getTracks().forEach(t => t.stop());
+    c.ac.close?.();
+    return toWav(c.chunks, c.rate);
+  }
+
+  // 16 kHz mono 16-bit WAV, the same from every browser
+  function toWav(chunks, rate) {
+    const n = chunks.reduce((a, c) => a + c.length, 0);
+    const all = new Float32Array(n);
+    let o = 0;
+    for (const c of chunks) { all.set(c, o); o += c.length; }
+    const ratio = rate / 16000, m = Math.floor(n / ratio);
+    const pcm = new Int16Array(m);
+    for (let i = 0; i < m; i++) {
+      const a = Math.floor(i * ratio), b = Math.min(n, Math.floor((i + 1) * ratio));
+      let v = all[Math.min(a, n - 1)];
+      if (b > a) { let sum = 0; for (let j = a; j < b; j++) sum += all[j]; v = sum / (b - a); }
+      v = Math.max(-1, Math.min(1, v));
+      pcm[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    const buf = new ArrayBuffer(44 + pcm.length * 2), dv = new DataView(buf);
+    const w = (p, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(p + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, 16000, true); dv.setUint32(28, 32000, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+    w(36, 'data'); dv.setUint32(40, pcm.length * 2, true);
+    new Int16Array(buf, 44).set(pcm);
+    return { blob: new Blob([buf], { type: 'audio/wav' }), seconds: m / 16000 };
+  }
+
+  async function whisper(path, body) {
+    const r = await fetch(API + path, { method: 'POST', body,
+      headers: { Authorization: 'Bearer ' + key(), ...(body ? { 'Content-Type': 'audio/wav' } : {}) } });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401) throw new Error('Nøglen til Whisper virker ikke. Indsæt en ny i indstillingerne.');
+    if (!r.ok) throw new Error(j.error || 'Whisper svarede ikke. Prøv igen.');
+    return j;
+  }
+
+  // Load Whisper on GMS when the app opens, so it's ready by the first press (it stays warm for an hour)
+  let warmed = 0;
+  function warmWhisper() {
+    if (engine() !== 'whisper' || Date.now() - warmed < 10 * 60000) return;
+    warmed = Date.now();
+    whisper('/warm').catch(() => { warmed = 0; });
+  }
+
+  async function sendClip(el) {
+    const wav = stopClip(el);
+    if (!wav || wav.seconds < 0.4) { el.remove(); fold(); return; }
+    dots(el);
+    const slow = setTimeout(() => dots(el, 'Et øjeblik – Whisper vågner …'), 3000);
+    try {
+      const j = await whisper('/transcribe', wav.blob);
+      const str = (j.text || '').trim();
+      if (str) {
+        const t = str.charAt(0).toUpperCase() + str.slice(1);
+        save('spoken', t);
+        el.replaceWith(makeMsg('spoken', t));
+      } else el.remove();
+    } catch (err) {
+      el.remove();
+      warn(err instanceof TypeError ? 'Ingen forbindelse til Whisper på GMS. Tjek internettet og prøv igen.' : err.message);
+    } finally {
+      clearTimeout(slow); fold(); log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  // --- The button ---
   function setTalk(on) {
     talk.classList.toggle('on', on);
     $('talkLabel').textContent = on ? 'Jeg lytter …' : 'Snak';
@@ -317,12 +522,20 @@
 
   function press(e) {
     e.preventDefault();
-    if (!SR || holding) return;
+    if (holding) return;
+    if (!checkEngine()) return;
     try { talk.setPointerCapture(e.pointerId); } catch {}
-    if (rec) finish(session);           // a previous turn still finishing
     if ('speechSynthesis' in window) speechSynthesis.cancel();
+    turn = engine();
     holding = true; setTalk(true);
     navigator.vibrate?.(30);
+    if (turn === 'whisper') {
+      const el = addMsg('live', ''); dots(el);
+      clipEl = el;
+      startClip(el);
+      return;
+    }
+    if (rec) finish(session);           // a previous turn still finishing
     const id = ++session;
     finals = []; interim = '';
     showLive();
@@ -330,8 +543,9 @@
   }
   function release(e) {
     if (!holding) return;
-    e?.preventDefault();
+    e?.preventDefault?.();
     holding = false; setTalk(false);
+    if (turn === 'whisper') { const el = clipEl; clipEl = null; if (el) sendClip(el); return; }
     const id = session;
     try { rec?.stop(); } catch {}
     finishTimer = setTimeout(() => finish(id), 2500); // in case 'end' never comes
@@ -340,6 +554,30 @@
   talk.addEventListener('pointerup', release);
   talk.addEventListener('pointercancel', release);
   talk.addEventListener('contextmenu', e => e.preventDefault());
+
+  // Settings: how speech becomes text, and the key for Whisper
+  const dlg = $('settings');
+  function showKeyState() {
+    $('keyState').textContent = key() ? 'Denne enhed har en nøgle til Whisper på GMS.'
+                                      : 'Ingen nøgle til Whisper: indsæt linket, du har fået.';
+  }
+  $('settingsBtn').onclick = () => {
+    const m = store.get('stt') || 'auto';
+    dlg.querySelectorAll('input[name=stt]').forEach(r => { r.checked = r.value === m; });
+    $('keyIn').value = ''; showKeyState();
+    dlg.showModal();
+  };
+  dlg.addEventListener('close', () => {
+    if (dlg.returnValue !== 'save') return;
+    const m = dlg.querySelector('input[name=stt]:checked');
+    if (m) store.set('stt', m.value);
+    const k = keyFrom($('keyIn').value);
+    if (k) store.set('key', k);
+    else if ($('keyIn').value.trim()) warn('Det ligner ikke en nøgle til Whisper. Indsæt hele linket.');
+    warmed = 0; checkEngine(); warmWhisper();
+  });
+  warmWhisper();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') warmWhisper(); });
 
   // Back button / back swipe stays in the app
   const trap = () => { if (!history.state?.snak) history.pushState({ snak: 1 }, ''); };
