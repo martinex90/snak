@@ -185,6 +185,13 @@
       <label class="opt"><input type="radio" name="tts" value="device"> Altid enhedens egen</label>
       <p class="hint">Automatisk: stemmen fra GMS på iPhone og iPad, og hvor enheden ikke har en dansk stemme. Ellers enhedens egen (Google på Android).</p>
     </fieldset>
+    <fieldset><legend>Stemmen fra GMS</legend>
+      <label class="opt"><input type="radio" name="gmsvoice" value="piper"> Piper (hurtig)</label>
+      <label class="opt"><input type="radio" name="gmsvoice" value="roest-standard"> Røst, standard (test)</label>
+      <label class="opt"><input type="radio" name="gmsvoice" value="roest-mic"> Røst, Mic (test)</label>
+      <label class="opt"><input type="radio" name="gmsvoice" value="roest-nic"> Røst, Nic (test)</label>
+      <p class="hint">Røst lyder mere naturlig, men er langsommere: omkring 4 sekunder pr. sætning, og op til et halvt minut første gang efter en pause.</p>
+    </fieldset>
     <div class="row">
       <button value="cancel"><svg class="i"><use href="#i-x"/></svg>Luk</button>
       <button value="save" class="go"><svg class="i"><use href="#i-check"/></svg>Gem</button>
@@ -347,27 +354,30 @@
     playing = [];
     if ('speechSynthesis' in window) speechSynthesis.cancel();
   }
+  const gmsVoice = () => store.get('gmsvoice') || 'piper';
+  // Piper gets up to 280 characters at a time; Røst one sentence at a time, so the first starts sooner
   function pieces(str) {
-    const out = [];
+    const out = [], join = gmsVoice() === 'piper';
     for (let t of (str.match(/[^.!?…]+[.!?…]*/g) || [str]).map(x => x.trim()).filter(Boolean)) {
       while (t.length > 280) {
         let cut = t.lastIndexOf(' ', 280);
         if (cut < 100) cut = 280;
         out.push(t.slice(0, cut).trim()); t = t.slice(cut).trim();
       }
-      if (out.length && out[out.length - 1].length + t.length < 280) out[out.length - 1] += ' ' + t;
+      if (join && out.length && out[out.length - 1].length + t.length < 280) out[out.length - 1] += ' ' + t;
       else if (t) out.push(t);
     }
     return out;
   }
   async function fetchClip(t, ac) {
-    if (clips.has(t)) return clips.get(t);
-    const r = await fetch(API + '/speak', { method: 'POST', body: JSON.stringify({ text: t }),
+    const v = gmsVoice(), id = v + '|' + t;
+    if (clips.has(id)) return clips.get(id);
+    const r = await fetch(API + '/speak', { method: 'POST', body: JSON.stringify({ text: t, voice: v }),
       headers: { 'Content-Type': 'application/json' } });
     if (r.status === 429) throw new Error('Snak har travlt lige nu.');
     if (!r.ok) throw new Error('Stemmen fra GMS svarede ikke.');
     const buf = await ac.decodeAudioData(await r.arrayBuffer());
-    clips.set(t, buf);
+    clips.set(id, buf);
     if (clips.size > 40) clips.delete(clips.keys().next().value);
     return buf;
   }
@@ -375,15 +385,20 @@
     const id = speakId, ac = audio(), parts = pieces(str);
     const loads = parts.map(t => fetchClip(t, ac));
     loads.forEach(l => l.catch(() => {}));
+    const WAKING = 'Et øjeblik – stemmen vågner …';
+    const slow = setTimeout(() => { if (id === speakId) warn(WAKING); }, 3000);
+    const done = () => { clearTimeout(slow); if (banner.textContent === WAKING) warn(''); };
     let at = 0;
     for (let i = 0; i < loads.length; i++) {
       let buf;
       try { buf = await loads[i]; } catch (err) {
+        done();
         if (id !== speakId) return;
         warn((err instanceof TypeError ? 'Ingen forbindelse til stemmen på GMS.' : err.message) + ' Bruger enhedens egen stemme.');
         speakDevice(parts.slice(i).join(' '));
         return;
       }
+      done();
       if (id !== speakId) return;
       const src = ac.createBufferSource();
       src.buffer = buf; src.connect(ac.destination);
@@ -564,7 +579,7 @@
   function warm() {
     const now = Date.now(), want = {};
     if (engine() === 'whisper' && now - warmed.hear > 10 * 60000) want.hear = true;
-    if ((voicesReady || apple) && voiceEngine() === 'gms' && now - warmed.voice > 10 * 60000) want.voice = true;
+    if ((voicesReady || apple) && voiceEngine() === 'gms' && now - warmed.voice > 10 * 60000) want.voice = gmsVoice();
     const parts = Object.keys(want);
     if (!parts.length) return;
     parts.forEach(k => { warmed[k] = now; });
@@ -640,6 +655,8 @@
     dlg.querySelectorAll('input[name=stt]').forEach(r => { r.checked = r.value === m; });
     const t = store.get('tts') || 'auto';
     dlg.querySelectorAll('input[name=tts]').forEach(r => { r.checked = r.value === t; });
+    const g = gmsVoice();
+    dlg.querySelectorAll('input[name=gmsvoice]').forEach(r => { r.checked = r.value === g; });
     dlg.showModal();
   };
   dlg.addEventListener('close', () => {
@@ -648,6 +665,8 @@
     if (m) store.set('stt', m.value);
     const t = dlg.querySelector('input[name=tts]:checked');
     if (t) store.set('tts', t.value);
+    const g = dlg.querySelector('input[name=gmsvoice]:checked');
+    if (g) store.set('gmsvoice', g.value);
     warmed.hear = warmed.voice = 0; checkEngine();
     if ('speechSynthesis' in window) pickVoice();
     warm();
