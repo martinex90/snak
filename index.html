@@ -398,22 +398,25 @@
     }
     return out;
   }
-  async function fetchClip(t, ac) {
-    const v = gmsVoice(), id = v + '|' + t;
-    if (clips.has(id)) return clips.get(id);
+  async function fetchClip(t, ac, v = gmsVoice()) {
+    const id = v + '|' + t;
+    if (clips.has(id)) return { buf: clips.get(id), used: v };
     const r = await fetch(API + '/speak', { method: 'POST', body: JSON.stringify({ text: t, voice: v }),
       headers: { 'Content-Type': 'application/json' } });
     if (r.status === 429) throw new Error('Snak har travlt lige nu.');
     if (!r.ok) throw new Error('Stemmen fra GMS svarede ikke.');
-    const used = r.headers.get('X-Voice');
+    const used = r.headers.get('X-Voice') || v;
     const buf = await ac.decodeAudioData(await r.arrayBuffer());
-    if (!used || used === v) clips.set(id, buf);   // Piper's stand-in while Røst wakes isn't kept
+    if (used === v) clips.set(id, buf);   // Piper's stand-in while Røst wakes isn't kept
     if (clips.size > 40) clips.delete(clips.keys().next().value);
-    return buf;
+    return { buf, used };
   }
   async function speakServer(str) {
     const id = speakId, ac = audio(), parts = pieces(str);
-    const loads = parts.map(t => fetchClip(t, ac));
+    // One voice per message: the first part says which voice answers (Piper while Røst wakes), the rest follow it
+    const first = fetchClip(parts[0], ac);
+    const rest = first.then(f => parts.slice(1).map(t => fetchClip(t, ac, f.used)));
+    const loads = [first, ...parts.slice(1).map((_, i) => rest.then(r => r[i]))];
     loads.forEach(l => l.catch(() => {}));
     const WAKING = 'Et øjeblik – stemmen vågner …';
     const slow = setTimeout(() => { if (id === speakId) warn(WAKING); }, 3000);
@@ -421,7 +424,7 @@
     let at = 0, left = loads.length;
     for (let i = 0; i < loads.length; i++) {
       let buf;
-      try { buf = await loads[i]; } catch (err) {
+      try { ({ buf } = await loads[i]); } catch (err) {
         done();
         if (id !== speakId) return;
         warn((err instanceof TypeError ? 'Ingen forbindelse til stemmen på GMS.' : err.message) + ' Bruger enhedens egen stemme.');
