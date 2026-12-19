@@ -141,6 +141,11 @@
   dialog .row button.go { background: var(--talk); color: #fff; }
   dialog .row.start { justify-content: flex-start; margin-top: 4px; }
   dialog .row button:disabled { opacity: .45; }
+  /* Luk and Gem stay at the bottom of the window however far the settings are scrolled */
+  dialog .row.actions {
+    position: sticky; bottom: 0; z-index: 1; margin: 0 -22px -20px; padding: 12px 22px 16px;
+    background: var(--card); border-top: 1px solid var(--line);
+  }
   @media (max-width: 560px) {
     header { padding: 6px 12px; }
     header button, #voice { height: 42px; min-width: 42px; }
@@ -215,7 +220,7 @@
       <label class="opt"><input type="radio" name="gmsvoice" value="roest-nic"> Røst, Nic</label>
       <p class="hint">Røst lyder mere naturlig, men er langsommere: omkring 4 sekunder pr. sætning. Efter en pause vågner Røst først, og imens læser Piper op.</p>
     </fieldset>
-    <div class="row">
+    <div class="row actions">
       <button value="cancel"><svg class="i"><use href="#i-x"/></svg>Luk</button>
       <button value="save" class="go"><svg class="i"><use href="#i-check"/></svg>Gem</button>
     </div>
