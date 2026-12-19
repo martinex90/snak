@@ -144,6 +144,7 @@
   dialog .hint.bad .i { flex: none; width: 20px; height: 20px; }
   dialog .row.start { justify-content: flex-start; margin-top: 4px; }
   dialog .row button:disabled { opacity: .45; }
+  dialog .row button.playing { background: var(--send); color: #fff; box-shadow: 0 0 0 4px rgba(22,163,74,.3); }
   /* Luk and Gem stay at the bottom of the window however far the settings are scrolled */
   dialog .row.actions {
     position: sticky; bottom: 0; z-index: 1; margin: 0 -22px -20px; padding: 12px 22px 16px;
@@ -765,14 +766,28 @@
   talk.addEventListener('contextmenu', e => e.preventDefault());
 
   // Play the last clip Whisper got, as it got it, so a bad recording can be told from a bad hearing
-  let lastAudio = null;
-  $('lastClip').onclick = () => {
+  // It plays through the same AudioContext as Piper (started in the tap, which iOS needs) and lights up
+  // green while it plays; a tap while it plays stops it.
+  $('lastClip').onclick = async () => {
+    const btn = $('lastClip');
+    if (sayBtns.includes(btn)) { stopVoice(); return; }
     if (!lastClip) return;
     stopVoice();
-    if (navigator.audioSession) navigator.audioSession.type = 'playback';
-    if (lastAudio) { lastAudio.pause(); URL.revokeObjectURL(lastAudio.src); }
-    lastAudio = new Audio(URL.createObjectURL(lastClip));
-    lastAudio.play().catch(() => warn('Optagelsen kunne ikke afspilles.'));
+    const id = speakId, ac = audio();
+    sayBtns = [btn]; sayState('playing');
+    try {
+      const bytes = await lastClip.arrayBuffer();
+      const buf = await new Promise((res, rej) => { const p = ac.decodeAudioData(bytes, res, rej); p?.catch?.(rej); });
+      if (id !== speakId) return;
+      const src = ac.createBufferSource();
+      src.buffer = buf; src.connect(ac.destination);
+      src.onended = () => { playing = playing.filter(x => x !== src); if (id === speakId) sayState(''); };
+      playing.push(src);
+      src.start();
+    } catch {
+      if (id === speakId) sayState('');
+      warn('Optagelsen kunne ikke afspilles.');
+    }
   };
 
   // Settings: how speech becomes text, and which voice reads aloud
