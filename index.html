@@ -139,6 +139,8 @@
     font-family: inherit; font-size: 18px; font-weight: 700; background: var(--bg); color: var(--ink);
   }
   dialog .row button.go { background: var(--talk); color: #fff; }
+  dialog .row.start { justify-content: flex-start; margin-top: 4px; }
+  dialog .row button:disabled { opacity: .45; }
   @media (max-width: 560px) {
     header { padding: 6px 12px; }
     header button, #voice { height: 42px; min-width: 42px; }
@@ -167,6 +169,7 @@
   <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></symbol>
   <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5Z"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
@@ -195,6 +198,8 @@
       <label class="opt"><input type="radio" name="stt" value="whisper"> Altid Whisper på GMS</label>
       <label class="opt"><input type="radio" name="stt" value="browser"> Altid enhedens egen</label>
       <p class="hint">Automatisk: enhedens egen genkendelse med tekst mens man taler, hvor den virker godt (Chrome på Android). Ellers Whisper på GMS.</p>
+      <div class="row start"><button type="button" id="lastClip" disabled><svg class="i"><use href="#i-play"/></svg>Hør sidste optagelse</button></div>
+      <p class="hint">Afspiller lyden, som Whisper fik sidst. Den gemmes ikke.</p>
     </fieldset>
     <fieldset><legend>Oplæsning</legend>
       <label class="opt"><input type="radio" name="tts" value="auto"> Automatisk</label>
@@ -537,43 +542,90 @@
     const str = [...finals, interim].join(' ').replace(/\s+/g, ' ').trim();
     if (liveEl) { liveEl.remove(); liveEl = null; }
     if (str) addMsg('spoken', str.charAt(0).toUpperCase() + str.slice(1));
-    finals = []; interim = ''; rec = null;
+    finals = []; interim = '';
+    drop(rec); rec = null;
+  }
+
+  // Cancel a recognizer for good. iOS Safari otherwise keeps one that never ended holding the microphone, and
+  // the next one hears nothing (WebKit bug 321436). recGone is when the last one let go of the microphone.
+  let recGone = 0;
+  function drop(r) {
+    if (!r) return;
+    r.onresult = r.onerror = null;
+    r.onend = () => { recGone = 0; };
+    recGone = Date.now() + 400;      // if 'end' never comes, count it gone after 400 ms
+    try { r.abort(); } catch {}
+  }
+  // Listening needs the audio session back from "playback", which reading aloud sets, and the voice's
+  // AudioContext paused; reading aloud resumes both.
+  function micReady() {
+    if (navigator.audioSession) navigator.audioSession.type = 'auto';
+    if (actx && actx.state === 'running') actx.suspend?.().catch?.(() => {});
   }
 
   // --- Whisper on GMS: record while held, send on release ---
-  const MAX_MS = 30000;            // the service takes clips of up to 30 seconds
+  // The browser's own recorder (MediaRecorder) records outside the page, so nothing is lost when the phone is
+  // busy; on release the clip is decoded and converted to 16 kHz by the browser's own resampler.
+  const MAX_MS = 29500;            // the service takes clips of up to 30 seconds, tail included
+  const TAIL_MS = 300;             // keep recording a moment after release, so the last syllable stays
   let clip = null, clipEl = null;  // the recording, and the bubble of the turn being held
+  let lastClip = null;             // the last clip sent to Whisper, for "Hør sidste optagelse" (memory only)
 
   async function startClip(el) {
     try {
-      if (navigator.audioSession) navigator.audioSession.type = 'auto';
+      if (!window.MediaRecorder) throw new Error('none');
+      micReady();
       const stream = await navigator.mediaDevices.getUserMedia(
         { audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (!holding || clipEl !== el) { stream.getTracks().forEach(t => t.stop()); return; }
-      const ac = new (window.AudioContext || window.webkitAudioContext)();
-      await ac.resume?.();
-      const src = ac.createMediaStreamSource(stream);
-      const proc = ac.createScriptProcessor(4096, 1, 1);
-      const chunks = [];
-      proc.onaudioprocess = e => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-      src.connect(proc); proc.connect(ac.destination);
-      clip = { el, stream, ac, src, proc, chunks, rate: ac.sampleRate, timer: setTimeout(release, MAX_MS) };
-    } catch {
-      warn('Mikrofonen er blokeret. Tillad mikrofonen for siden i browserens indstillinger.');
+      const type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus']
+        .find(t => MediaRecorder.isTypeSupported?.(t)) || '';
+      const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      const parts = [];
+      mr.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+      // "Jeg lytter …" only once the microphone really records
+      mr.onstart = () => { if (clip && clip.mr === mr && holding) $('talkLabel').textContent = 'Jeg lytter …'; };
+      clip = { el, stream, mr, parts, timer: setTimeout(release, MAX_MS) };
+      mr.start();
+    } catch (err) {
+      warn(err && err.message === 'none' ? 'Denne browser kan ikke optage lyd. Opdater browseren.'
+        : 'Mikrofonen er blokeret. Tillad mikrofonen for siden i browserens indstillinger.');
       if (clipEl === el) { holding = false; setTalk(false); clipEl = null; }
       el.remove(); fold();
     }
   }
 
-  function stopClip(el) {
+  // Stops the clip (after the tail) and gives it as a 16 kHz WAV, or null
+  async function stopClip(el) {
     const c = clip;
     if (!c || c.el !== el) return null;
     clip = null;
     clearTimeout(c.timer);
-    try { c.proc.disconnect(); c.src.disconnect(); } catch {}
+    await new Promise(r => setTimeout(r, TAIL_MS));
+    const done = new Promise(r => { c.mr.onstop = r; });
+    try { c.mr.stop(); } catch {}
+    await Promise.race([done, new Promise(r => setTimeout(r, 2000))]);
     c.stream.getTracks().forEach(t => t.stop());
-    c.ac.close?.();
-    return toWav(c.chunks, c.rate);
+    if (!c.parts.length) return null;
+    const bytes = await new Blob(c.parts, { type: c.mr.mimeType || c.parts[0].type }).arrayBuffer();
+    const audio = await decode(bytes);
+    const ch = [];
+    for (let i = 0; i < audio.numberOfChannels; i++) ch.push(audio.getChannelData(i));
+    let mono = ch[0];
+    if (ch.length > 1) { mono = new Float32Array(mono.length); ch.forEach(d => d.forEach((v, i) => { mono[i] += v / ch.length; })); }
+    return toWav([mono], audio.sampleRate);
+  }
+
+  // Decoding into a 16 kHz context makes the browser resample with its own filter; where a 16 kHz context
+  // isn't allowed, decode at the device's rate and let toWav convert
+  function decode(bytes) {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    let ctx;
+    try { ctx = new OAC(1, 1, 16000); } catch { ctx = new OAC(1, 1, 48000); }
+    return new Promise((res, rej) => {
+      const p = ctx.decodeAudioData(bytes, res, rej);
+      if (p && p.catch) p.catch(rej);
+    });
   }
 
   // 16 kHz mono 16-bit WAV, the same from every browser
@@ -624,9 +676,11 @@
   }
 
   async function sendClip(el) {
-    const wav = stopClip(el);
-    if (!wav || wav.seconds < 0.4) { el.remove(); fold(); return; }
     dots(el);
+    let wav = null;
+    try { wav = await stopClip(el); } catch { warn('Optagelsen kunne ikke læses. Prøv igen.'); }
+    if (!wav || wav.seconds < 0.4) { el.remove(); fold(); return; }
+    lastClip = wav.blob; $('lastClip').disabled = false;
     const slow = setTimeout(() => dots(el, 'Et øjeblik – Whisper vågner …'), 3000);
     try {
       const j = await whisper('/transcribe', wav.blob);
@@ -661,6 +715,7 @@
     navigator.vibrate?.(30);
     if (turn === 'whisper') {
       const el = addMsg('live', ''); dots(el);
+      $('talkLabel').textContent = 'Snak';  // until the microphone records
       clipEl = el;
       startClip(el);
       return;
@@ -669,7 +724,14 @@
     const id = ++session;
     finals = []; interim = '';
     showLive();
-    try { rec = startRec(id); } catch { holding = false; setTalk(false); finish(id); }
+    micReady();
+    const go = () => {
+      if (id !== session) return;
+      if (!holding) { finish(id); return; }
+      try { rec = startRec(id); } catch { holding = false; setTalk(false); finish(id); }
+    };
+    const wait = recGone - Date.now();  // a fresh recognizer only once the old one has let go
+    if (wait > 0) setTimeout(go, wait); else go();
   }
   function release(e) {
     if (!holding) return;
@@ -684,6 +746,17 @@
   talk.addEventListener('pointerup', release);
   talk.addEventListener('pointercancel', release);
   talk.addEventListener('contextmenu', e => e.preventDefault());
+
+  // Play the last clip Whisper got, as it got it, so a bad recording can be told from a bad hearing
+  let lastAudio = null;
+  $('lastClip').onclick = () => {
+    if (!lastClip) return;
+    stopVoice();
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    if (lastAudio) { lastAudio.pause(); URL.revokeObjectURL(lastAudio.src); }
+    lastAudio = new Audio(URL.createObjectURL(lastClip));
+    lastAudio.play().catch(() => warn('Optagelsen kunne ikke afspilles.'));
+  };
 
   // Settings: how speech becomes text, and which voice reads aloud
   const dlg = $('settings');
