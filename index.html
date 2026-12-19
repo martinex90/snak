@@ -198,6 +198,7 @@
       <label class="opt"><input type="radio" name="stt" value="whisper"> Altid Whisper på GMS</label>
       <label class="opt"><input type="radio" name="stt" value="browser"> Altid enhedens egen</label>
       <p class="hint">Automatisk: enhedens egen genkendelse med tekst mens man taler, hvor den virker godt (Chrome på Android). Ellers Whisper på GMS.</p>
+      <p class="hint" id="appleHint" hidden>På iPhone og iPad virker enhedens egen kun første gang, på grund af en fejl i iOS 27. Brug Automatisk eller Whisper.</p>
       <div class="row start"><button type="button" id="lastClip" disabled><svg class="i"><use href="#i-play"/></svg>Hør sidste optagelse</button></div>
       <p class="hint">Afspiller lyden, som Whisper fik sidst. Den gemmes ikke.</p>
     </fieldset>
@@ -478,6 +479,9 @@
     return false;
   }
   checkEngine();
+  // iOS 27's recognition hears nothing after the first session (WebKit bug 321436), so Apple devices use Whisper
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+    $('appleHint').hidden = false;
 
   let holding = false, turn = '', session = 0, finals = [], interim = '', rec = null, liveEl = null, finishTimer = null;
 
